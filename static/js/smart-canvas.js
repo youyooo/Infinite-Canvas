@@ -90,6 +90,7 @@ const PROMPT_PRESETS_KEY = 'smart_canvas_prompt_presets_v1';
 const PROMPT_TEMPLATE_GROUPS_KEY = 'smart_canvas_prompt_template_groups_v1';
 const PROMPT_TEMPLATE_OVERRIDES_KEY = 'smart_canvas_prompt_template_overrides_v1';
 const PROMPT_TEMPLATE_VIEW_KEY = 'smart_canvas_prompt_template_view_modes_v1';
+const PROMPT_TEMPLATE_RECENT_KEY = 'smart_prompt_template_recent_v1';
 let promptPresets = [];
 let builtinPromptTemplates = [];
 let promptLibraries = [];
@@ -104,6 +105,8 @@ let promptTemplateCategory = 'all';
 let promptTemplateSelectedId = '';
 let promptTemplateEditing = false;
 let promptTemplateGroupEditMode = false;
+let promptTemplateRecentKeys = [];
+let promptTemplateActionFeedback = {};
 let promptPresetDeleteArmed = false;
 let createMenuPoint = {x:0, y:0};
 let nodeClipboard = null;
@@ -2815,6 +2818,47 @@ function setPromptTemplatePreferredView(mode){
 function promptTemplateFavoriteCount(items=[]){
     return (items || []).filter(item => item.favorite).length;
 }
+function promptTemplateUsageKey(item){
+    if(!item) return '';
+    return `${item.libraryId || activePromptLibrary()?.id || 'system'}:${item.id || ''}`;
+}
+function loadPromptTemplateRecentKeys(){
+    try {
+        const raw = JSON.parse(localStorage.getItem(PROMPT_TEMPLATE_RECENT_KEY) || '[]');
+        promptTemplateRecentKeys = Array.isArray(raw) ? raw.filter(Boolean).slice(0, 20) : [];
+    } catch(_) {
+        promptTemplateRecentKeys = [];
+    }
+}
+function savePromptTemplateRecentKeys(){
+    try {
+        localStorage.setItem(PROMPT_TEMPLATE_RECENT_KEY, JSON.stringify(promptTemplateRecentKeys.slice(0, 20)));
+    } catch(_) {}
+}
+function markPromptTemplateUsed(item){
+    const key = promptTemplateUsageKey(item);
+    if(!key) return;
+    promptTemplateRecentKeys = [key, ...promptTemplateRecentKeys.filter(value => value !== key)].slice(0, 20);
+    savePromptTemplateRecentKeys();
+}
+function isPromptTemplateRecent(item){
+    const key = promptTemplateUsageKey(item);
+    return Boolean(key && promptTemplateRecentKeys.includes(key));
+}
+function promptTemplateQuickBadges(item){
+    return `${item?.favorite ? '<span class="prompt-template-quick-badge">收藏</span>' : ''}${isPromptTemplateRecent(item) ? '<span class="prompt-template-quick-badge recent">最近</span>' : ''}`;
+}
+function setPromptTemplateActionFeedback(action, id){
+    if(!id) return;
+    promptTemplateActionFeedback = {[`${action}:${id}`]: true};
+    setTimeout(() => {
+        promptTemplateActionFeedback = {};
+        renderPromptTemplatePanel({preserveScroll:true});
+    }, 900);
+}
+function promptTemplateActionLabel(action, id, fallback){
+    return promptTemplateActionFeedback[`${action}:${id}`] ? '完成' : fallback;
+}
 function promptTemplateLibraryCategories(){
     const map = new Map();
     const add = (id, name) => {
@@ -2893,6 +2937,7 @@ function renderVisualPromptTemplateCard(item, selected){
                 <span>${escapeHtml(promptTemplateMotionLabel(item.motion))}</span>
                 <span class="difficulty-${escapeAttr(String(item.difficulty || 'beginner').toLowerCase())}">${escapeHtml(promptTemplateDifficultyLabel(item.difficulty))}</span>
                 <span>${escapeHtml(promptTemplateCategoryLabel(item.category || ''))}</span>
+                ${promptTemplateQuickBadges(item)}
             </div>
             <h3>${escapeHtml(promptTemplateName(item) || 'Untitled Prompt')}</h3>
             <p>${escapeHtml(summary)}</p>
@@ -2900,8 +2945,8 @@ function renderVisualPromptTemplateCard(item, selected){
                 <div class="prompt-template-visual-tags">${tags.map(tag => `<span>${escapeHtml(tag)}</span>`).join('')}</div>
                 <div class="prompt-template-visual-actions">
                     <button type="button" class="${item.favorite ? 'active favorite' : 'favorite'}" data-template-favorite="${escapeAttr(item.id)}"><i data-lucide="heart"></i><span>收藏</span></button>
-                    <button type="button" data-template-copy="${escapeAttr(item.id)}"><i data-lucide="copy"></i><span>复制</span></button>
-                    <button type="button" class="primary" data-template-apply="positive" data-template-id="${escapeAttr(item.id)}"><i data-lucide="corner-down-left"></i><span>使用</span></button>
+                    <button type="button" data-template-copy="${escapeAttr(item.id)}"><i data-lucide="copy"></i><span>${escapeHtml(promptTemplateActionLabel('copy', item.id, '复制'))}</span></button>
+                    <button type="button" class="primary" data-template-apply="positive" data-template-id="${escapeAttr(item.id)}"><i data-lucide="corner-down-left"></i><span>${escapeHtml(promptTemplateActionLabel('apply', item.id, '使用'))}</span></button>
                 </div>
             </div>
         </div>
@@ -2914,6 +2959,7 @@ function renderPromptTemplateDetail(selected, editMode=false, selectedPreset=nul
             <div>
                 <strong>${escapeHtml(promptTemplateName(selected) || '')}</strong>
                 <span>${escapeHtml(promptTemplateCategoryLabel(selected.category || ''))} · ${escapeHtml(selected.author || selected.source_name || selected.libraryName || (selected.builtin ? tr('smart.tplBuiltinTemplate') : tr('smart.tplMineTemplate')))}</span>
+                <div class="prompt-template-quick-badges">${promptTemplateQuickBadges(selected)}</div>
             </div>
             ${editMode ? '' : `
                 <div class="prompt-template-icon-actions">
@@ -2952,9 +2998,9 @@ function renderPromptTemplateDetail(selected, editMode=false, selectedPreset=nul
                 <button type="button" class="danger" data-template-delete><i data-lucide="trash-2"></i><span>${escapeHtml(tr('common.delete'))}</span></button>
                 <button type="button" class="primary" data-template-edit-save><i data-lucide="save"></i><span>${escapeHtml(tr('common.save'))}</span></button>
             ` : `
-                <button type="button" data-template-copy="${escapeAttr(selected.id)}"><i data-lucide="copy"></i><span>复制</span></button>
-                <button type="button" data-template-apply="positive" data-template-id="${escapeAttr(selected.id)}"><i data-lucide="corner-down-left"></i><span>${escapeHtml(tr('smart.tplApplyPositive'))}</span></button>
-                <button type="button" class="primary" data-template-apply="full" data-template-id="${escapeAttr(selected.id)}"><i data-lucide="wand-sparkles"></i><span>${escapeHtml(tr('smart.tplApplyFull'))}</span></button>
+                <button type="button" data-template-copy="${escapeAttr(selected.id)}"><i data-lucide="copy"></i><span>${escapeHtml(promptTemplateActionLabel('copy', selected.id, '复制'))}</span></button>
+                <button type="button" data-template-apply="positive" data-template-id="${escapeAttr(selected.id)}"><i data-lucide="corner-down-left"></i><span>${escapeHtml(promptTemplateActionLabel('apply', selected.id, tr('smart.tplApplyPositive')))}</span></button>
+                <button type="button" class="primary" data-template-apply="full" data-template-id="${escapeAttr(selected.id)}"><i data-lucide="wand-sparkles"></i><span>${escapeHtml(promptTemplateActionLabel('apply', selected.id, tr('smart.tplApplyFull')))}</span></button>
             `}
         </div>
     `;
@@ -2971,9 +3017,18 @@ function promptTemplateItems(){
         }));
     }
     const hidden = new Set(promptTemplateOverrides.hiddenBuiltinIds || []);
+    const systemLibrary = promptLibraries.find(lib => lib.id === 'system') || {};
+    const systemItemsById = new Map((systemLibrary.items || []).map(item => [item.id, item]));
     const builtins = builtinPromptTemplates
         .filter(t => !hidden.has(t.id))
-        .map(t => ({...t, ...(promptTemplateOverrides.editedBuiltins?.[t.id] || {}), builtin:true}));
+        .map(t => ({
+            ...t,
+            favorite:Boolean(systemItemsById.get(t.id)?.favorite),
+            ...(promptTemplateOverrides.editedBuiltins?.[t.id] || {}),
+            builtin:true,
+            libraryId:'system',
+            libraryName:systemLibrary.name || '系统提示词库'
+        }));
     const mine = promptPresets.map(p => ({
         id:`mine:${p.id}`,
         sourceId:p.id,
@@ -3034,27 +3089,46 @@ function promptTemplateCategoryLabel(category){
 function promptTemplateSelectedItem(){
     return promptTemplateItems().find(item => item.id === promptTemplateSelectedId) || promptTemplateItems()[0] || null;
 }
+async function copyPromptTemplateTextToClipboard(text){
+    const value = String(text || '');
+    if(!value) return false;
+    try {
+        if(navigator.clipboard?.writeText){
+            await navigator.clipboard.writeText(value);
+            return true;
+        }
+    } catch(_) {}
+    try {
+        const ta = document.createElement('textarea');
+        ta.value = value;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.left = '-9999px';
+        ta.style.top = '0';
+        document.body.appendChild(ta);
+        ta.focus();
+        ta.select();
+        const ok = document.execCommand('copy');
+        ta.remove();
+        return ok;
+    } catch(_) {
+        return false;
+    }
+}
 async function copyPromptTemplateById(id){
     const template = promptTemplateItems().find(item => item.id === id) || promptTemplateSelectedItem();
     const text = promptTemplateText(template, 'positive');
-    if(!text) return;
-    try {
-        if(navigator.clipboard?.writeText) await navigator.clipboard.writeText(text);
-        else {
-            const ta = document.createElement('textarea');
-            ta.value = text;
-            ta.setAttribute('readonly', '');
-            ta.style.position = 'fixed';
-            ta.style.opacity = '0';
-            document.body.appendChild(ta);
-            ta.select();
-            document.execCommand('copy');
-            ta.remove();
-        }
+    if(!text) return false;
+    const ok = await copyPromptTemplateTextToClipboard(text);
+    if(ok){
+        markPromptTemplateUsed(template);
+        setPromptTemplateActionFeedback('copy', template.id);
         toast('已复制提示词');
-    } catch(_) {
-        toast('复制失败');
+        renderPromptTemplatePanel({preserveScroll:true});
+        return true;
     }
+    toast('复制失败');
+    return false;
 }
 async function syncGptImagePromptLibrary(){
     if(gptImagePromptSyncing) return;
@@ -3252,12 +3326,13 @@ function renderPromptTemplatePanel(options={}){
     const allTemplates = promptTemplateItems();
     const activeLibrary = activePromptLibrary();
     const viewMode = promptTemplatePreferredView(activeLibrary, allTemplates);
-    const categories = [{id:'all', name:tr('smart.tplAll')}, {id:'favorite', name:'收藏'}, ...promptTemplateLibraryCategories()];
+    const categories = [{id:'all', name:tr('smart.tplAll')}, {id:'favorite', name:'收藏'}, {id:'recent', name:'最近使用'}, ...promptTemplateLibraryCategories()];
     const groupCounts = allTemplates.reduce((map, item) => {
         map[item.category || 'mine'] = (map[item.category || 'mine'] || 0) + 1;
         if(item.favorite) map.favorite += 1;
+        if(isPromptTemplateRecent(item)) map.recent += 1;
         return map;
-    }, {all:allTemplates.length, favorite:promptTemplateFavoriteCount(allTemplates)});
+    }, {all:allTemplates.length, favorite:promptTemplateFavoriteCount(allTemplates), recent:allTemplates.filter(isPromptTemplateRecent).length});
     promptTemplateCats.innerHTML = promptTemplateGroupEditMode ? `
         <div class="prompt-template-group-panel">
             <div class="prompt-template-group-title">
@@ -3299,10 +3374,19 @@ function renderPromptTemplatePanel(options={}){
     `;
     const items = allTemplates.filter(item => {
         if(promptTemplateCategory === 'favorite' && !item.favorite) return false;
-        if(promptTemplateCategory !== 'all' && promptTemplateCategory !== 'favorite' && item.category !== promptTemplateCategory) return false;
+        if(promptTemplateCategory === 'recent' && !isPromptTemplateRecent(item)) return false;
+        if(promptTemplateCategory !== 'all' && promptTemplateCategory !== 'favorite' && promptTemplateCategory !== 'recent' && item.category !== promptTemplateCategory) return false;
         if(!query) return true;
         return promptTemplateSearchText(item).includes(query);
     });
+    const resultMeta = query ? `找到 ${items.length} 个结果` : `${items.length} 个提示词`;
+    const emptyText = query
+        ? '没有匹配结果，试试更短的关键词或切换到全部。'
+        : promptTemplateCategory === 'favorite'
+            ? '还没有收藏提示词，点卡片上的心形可以加入收藏。'
+            : promptTemplateCategory === 'recent'
+                ? '还没有最近使用记录，复制或使用一次后会出现在这里。'
+                : '这个分类还没有提示词。';
     if(items.length && !items.some(item => item.id === promptTemplateSelectedId)) promptTemplateSelectedId = items[0].id;
     const selected = items.find(item => item.id === promptTemplateSelectedId) || items[0] || null;
     const selectedPreset = selected?.builtin || selected?.remote
@@ -3324,7 +3408,8 @@ function renderPromptTemplatePanel(options={}){
                         <button type="button" data-template-save-current ${canEditCurrentLibrary ? '' : 'disabled'}><i data-lucide="bookmark-plus"></i><span>${escapeHtml(tr('smart.tplSaveCurrent'))}</span></button>
                         <button type="button" data-template-new ${canEditCurrentLibrary ? '' : 'disabled'}><i data-lucide="file-plus-2"></i><span>${escapeHtml(tr('smart.tplNewTemplate'))}</span></button>
                     </div>
-                    ${items.length ? `<div class="prompt-template-visual-grid">${items.map(item => renderVisualPromptTemplateCard(item, selected)).join('')}</div>` : `<div class="prompt-template-list-empty">${escapeHtml(tr('smart.tplNoMatches'))}</div>`}
+                    <div class="prompt-template-result-meta">${escapeHtml(resultMeta)}</div>
+                    ${items.length ? `<div class="prompt-template-visual-grid">${items.map(item => renderVisualPromptTemplateCard(item, selected)).join('')}</div>` : `<div class="prompt-template-list-empty">${escapeHtml(emptyText)}</div>`}
                 </div>
                 <div class="prompt-template-detail prompt-template-visual-side-detail">${renderPromptTemplateDetail(selected, false, selectedPreset, canEditCurrentLibrary)}</div>
             </div>
@@ -3339,14 +3424,16 @@ function renderPromptTemplatePanel(options={}){
                 <button type="button" data-template-save-current><i data-lucide="bookmark-plus"></i><span>${escapeHtml(tr('smart.tplSaveCurrent'))}</span></button>
                 <button type="button" data-template-new><i data-lucide="file-plus-2"></i><span>${escapeHtml(tr('smart.tplNewTemplate'))}</span></button>
             </div>
+            <div class="prompt-template-result-meta">${escapeHtml(resultMeta)}</div>
             ${items.length ? items.map(item => `<button type="button" class="prompt-template-card ${item.id === selected?.id ? 'active' : ''}" data-template-id="${escapeHtml(item.id)}">
                 <span class="prompt-template-card-top">
                     <span class="prompt-template-name">${escapeHtml(promptTemplateName(item))}</span>
                     <span class="prompt-template-source">${escapeHtml(item.builtin ? tr('smart.tplBuiltin') : tr('smart.tplMine'))}</span>
                 </span>
+                <span class="prompt-template-quick-badges">${promptTemplateQuickBadges(item)}</span>
                 <span class="prompt-template-scene">${escapeHtml(promptTemplateScene(item) || item.positive || '')}</span>
                 <span class="prompt-template-tag">${escapeHtml(promptTemplateCategoryLabel(item.category || 'mine'))}</span>
-            </button>`).join('') : `<div class="prompt-template-list-empty">${escapeHtml(tr('smart.tplNoMatches'))}</div>`}
+            </button>`).join('') : `<div class="prompt-template-list-empty">${escapeHtml(emptyText)}</div>`}
         </div>
         <div class="prompt-template-detail">${renderPromptTemplateDetail(selected, editMode, selectedPreset, canEditCurrentLibrary)}</div>
     `;
@@ -3364,6 +3451,7 @@ function syncComposerTemplateButton(){
 }
 function openPromptTemplatePanel(nodeId='', templateId='', options={}){
     if(!promptTemplatePanel) return;
+    loadPromptTemplateRecentKeys();
     const target = options.target === 'composer' ? 'composer' : 'node';
     promptTemplatePanel.dataset.target = target;
     promptTemplatePanel.dataset.nodeId = nodeId || '';
@@ -3389,6 +3477,8 @@ function closePromptTemplatePanel(){
 function applyPromptTemplateToNode(mode='positive'){
     const template = promptTemplateItems().find(item => item.id === promptTemplateSelectedId);
     if(!template) return;
+    markPromptTemplateUsed(template);
+    setPromptTemplateActionFeedback('apply', template.id);
     if(promptTemplatePanel?.dataset.target === 'composer'){
         const text = promptTemplateText(template, mode);
         closePromptTemplatePanel();
@@ -12128,7 +12218,6 @@ promptTemplatePanel?.addEventListener('click', e => {
     if(copy){
         promptTemplateSelectedId = copy.dataset.templateCopy || promptTemplateSelectedId;
         copyPromptTemplateById(promptTemplateSelectedId);
-        renderPromptTemplatePanel();
         return;
     }
     const apply = e.target.closest('[data-template-apply]');

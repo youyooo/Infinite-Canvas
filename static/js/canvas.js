@@ -221,9 +221,12 @@ let canvasPromptGithubInstalling = false;
 const CANVAS_PROMPT_TEMPLATE_GROUPS_KEY = 'canvas_prompt_template_groups_v1';
 const CANVAS_PROMPT_TEMPLATE_OVERRIDES_KEY = 'canvas_prompt_template_overrides';
 const CANVAS_PROMPT_TEMPLATE_VIEW_KEY = 'canvas_prompt_template_view_modes_v1';
+const CANVAS_PROMPT_TEMPLATE_RECENT_KEY = 'canvas_prompt_template_recent_v1';
 let promptTemplateGroups = [];
 let promptTemplateGroupEditMode = false;
 let canvasPromptTemplateOverrides = {hiddenBuiltinIds:[], editedBuiltins:{}};
+let promptTemplateRecentKeys = [];
+let promptTemplateActionFeedback = {};
 let canvasAssetLibrary = {categories:[]};
 let canvasAssetLibraryOpen = false;
 let activeCanvasAssetLibraryId = '';
@@ -6065,6 +6068,47 @@ function setCanvasPromptTemplatePreferredView(mode){
 function canvasPromptTemplateFavoriteCount(items=[]){
     return (items || []).filter(item => item.favorite).length;
 }
+function canvasPromptTemplateUsageKey(item){
+    if(!item) return '';
+    return `${item.libraryId || activeCanvasPromptLibrary()?.id || 'system'}:${item.id || ''}`;
+}
+function loadCanvasPromptTemplateRecentKeys(){
+    try {
+        const raw = JSON.parse(localStorage.getItem(CANVAS_PROMPT_TEMPLATE_RECENT_KEY) || '[]');
+        promptTemplateRecentKeys = Array.isArray(raw) ? raw.filter(Boolean).slice(0, 20) : [];
+    } catch(_) {
+        promptTemplateRecentKeys = [];
+    }
+}
+function saveCanvasPromptTemplateRecentKeys(){
+    try {
+        localStorage.setItem(CANVAS_PROMPT_TEMPLATE_RECENT_KEY, JSON.stringify(promptTemplateRecentKeys.slice(0, 20)));
+    } catch(_) {}
+}
+function markCanvasPromptTemplateUsed(item){
+    const key = canvasPromptTemplateUsageKey(item);
+    if(!key) return;
+    promptTemplateRecentKeys = [key, ...promptTemplateRecentKeys.filter(value => value !== key)].slice(0, 20);
+    saveCanvasPromptTemplateRecentKeys();
+}
+function isCanvasPromptTemplateRecent(item){
+    const key = canvasPromptTemplateUsageKey(item);
+    return Boolean(key && promptTemplateRecentKeys.includes(key));
+}
+function canvasPromptTemplateQuickBadges(item){
+    return `${item?.favorite ? '<span class="prompt-template-quick-badge">收藏</span>' : ''}${isCanvasPromptTemplateRecent(item) ? '<span class="prompt-template-quick-badge recent">最近</span>' : ''}`;
+}
+function setCanvasPromptTemplateActionFeedback(action, id){
+    if(!id) return;
+    promptTemplateActionFeedback = {[`${action}:${id}`]: true};
+    setTimeout(() => {
+        promptTemplateActionFeedback = {};
+        renderPromptTemplateModal();
+    }, 900);
+}
+function canvasPromptTemplateActionLabel(action, id, fallback){
+    return promptTemplateActionFeedback[`${action}:${id}`] ? '完成' : fallback;
+}
 function canvasPromptTemplateLibraryCategories(){
     const map = new Map();
     const add = (id, name) => {
@@ -6139,6 +6183,7 @@ function renderVisualCanvasPromptTemplateCard(item, selected){
                 <span>${escapeHtml(canvasPromptTemplateMotionLabel(item.motion))}</span>
                 <span class="difficulty-${escapeAttr(String(item.difficulty || 'beginner').toLowerCase())}">${escapeHtml(canvasPromptTemplateDifficultyLabel(item.difficulty))}</span>
                 <span>${escapeHtml(canvasPromptTemplateCategoryLabel(item.category || ''))}</span>
+                ${canvasPromptTemplateQuickBadges(item)}
             </div>
             <h3>${escapeHtml(canvasPromptTemplateName(item) || 'Untitled Prompt')}</h3>
             <p>${escapeHtml(summary)}</p>
@@ -6146,8 +6191,8 @@ function renderVisualCanvasPromptTemplateCard(item, selected){
                 <div class="prompt-template-visual-tags">${tags.map(tag => `<span>${escapeHtml(tag)}</span>`).join('')}</div>
                 <div class="prompt-template-visual-actions">
                     <button type="button" class="${item.favorite ? 'active favorite' : 'favorite'}" data-template-favorite="${escapeAttr(item.id)}"><i data-lucide="heart"></i><span>收藏</span></button>
-                    <button type="button" data-template-copy="${escapeAttr(item.id)}"><i data-lucide="copy"></i><span>复制</span></button>
-                    <button type="button" class="primary" data-template-apply="positive" data-template-id="${escapeAttr(item.id)}"><i data-lucide="corner-down-left"></i><span>使用</span></button>
+                    <button type="button" data-template-copy="${escapeAttr(item.id)}"><i data-lucide="copy"></i><span>${escapeHtml(canvasPromptTemplateActionLabel('copy', item.id, '复制'))}</span></button>
+                    <button type="button" class="primary" data-template-apply="positive" data-template-id="${escapeAttr(item.id)}"><i data-lucide="corner-down-left"></i><span>${escapeHtml(canvasPromptTemplateActionLabel('apply', item.id, '使用'))}</span></button>
                 </div>
             </div>
         </div>
@@ -6160,6 +6205,7 @@ function renderCanvasPromptTemplateDetail(selected, editMode=false, canCreateCur
             <div>
                 <strong>${escapeHtml(canvasPromptTemplateName(selected) || '')}</strong>
                 <span>${escapeHtml(canvasPromptTemplateCategoryLabel(selected.category || ''))} · ${escapeHtml(selected.author || selected.source_name || selected.libraryName || (selected.builtin ? tr('smart.tplBuiltinTemplate') : tr('smart.tplMineTemplate')))}</span>
+                <div class="prompt-template-quick-badges">${canvasPromptTemplateQuickBadges(selected)}</div>
             </div>
             ${editMode ? '' : `
                 <div class="prompt-template-icon-actions">
@@ -6198,9 +6244,9 @@ function renderCanvasPromptTemplateDetail(selected, editMode=false, canCreateCur
                 <button type="button" class="danger" data-template-delete><i data-lucide="trash-2"></i><span>${escapeHtml(tr('common.delete'))}</span></button>
                 <button type="button" class="primary" data-template-edit-save><i data-lucide="save"></i><span>${escapeHtml(tr('common.save'))}</span></button>
             ` : `
-                <button type="button" data-template-copy="${escapeAttr(selected.id)}"><i data-lucide="copy"></i><span>复制</span></button>
-                <button type="button" data-template-apply="positive" data-template-id="${escapeAttr(selected.id)}"><i data-lucide="corner-down-left"></i><span>${escapeHtml(tr('smart.tplApplyPositive'))}</span></button>
-                <button type="button" class="primary" data-template-apply="full" data-template-id="${escapeAttr(selected.id)}"><i data-lucide="wand-sparkles"></i><span>${escapeHtml(tr('smart.tplApplyFull'))}</span></button>
+                <button type="button" data-template-copy="${escapeAttr(selected.id)}"><i data-lucide="copy"></i><span>${escapeHtml(canvasPromptTemplateActionLabel('copy', selected.id, '复制'))}</span></button>
+                <button type="button" data-template-apply="positive" data-template-id="${escapeAttr(selected.id)}"><i data-lucide="corner-down-left"></i><span>${escapeHtml(canvasPromptTemplateActionLabel('apply', selected.id, tr('smart.tplApplyPositive')))}</span></button>
+                <button type="button" class="primary" data-template-apply="full" data-template-id="${escapeAttr(selected.id)}"><i data-lucide="wand-sparkles"></i><span>${escapeHtml(canvasPromptTemplateActionLabel('apply', selected.id, tr('smart.tplApplyFull')))}</span></button>
             `}
         </div>
     `;
@@ -6254,7 +6300,8 @@ function canvasPromptTemplateVisibleItems(){
     const query = String(promptTemplateSearch?.value || promptTemplateQuery || '').trim().toLowerCase();
     return canvasPromptTemplates.filter(item => {
         if(promptTemplateCategory === 'favorite' && !item.favorite) return false;
-        if(promptTemplateCategory !== 'all' && promptTemplateCategory !== 'favorite' && item.category !== promptTemplateCategory) return false;
+        if(promptTemplateCategory === 'recent' && !isCanvasPromptTemplateRecent(item)) return false;
+        if(promptTemplateCategory !== 'all' && promptTemplateCategory !== 'favorite' && promptTemplateCategory !== 'recent' && item.category !== promptTemplateCategory) return false;
         if(!query) return true;
         return canvasPromptTemplateSearchText(item).includes(query);
     });
@@ -6284,9 +6331,15 @@ function selectedCanvasPromptTemplate(){
 async function copyCanvasPromptTemplateById(id){
     const template = canvasPromptTemplates.find(item => item.id === id) || selectedCanvasPromptTemplate();
     const text = canvasPromptTemplateText(template, 'positive');
-    if(!text) return;
+    if(!text) return false;
     const ok = await copyTextToClipboard(text);
+    if(ok){
+        markCanvasPromptTemplateUsed(template);
+        setCanvasPromptTemplateActionFeedback('copy', template.id);
+        renderPromptTemplateModal();
+    }
     setStatus(ok ? '已复制提示词' : '复制失败');
+    return ok;
 }
 async function syncGptImagePromptLibrary(){
     if(gptImagePromptSyncing) return;
@@ -6553,14 +6606,15 @@ function renderPromptTemplateModal(){
     const scrollSnapshot = promptTemplateScrollSnapshot();
     const activeLibrary = activeCanvasPromptLibrary();
     const viewMode = canvasPromptTemplatePreferredView(activeLibrary, canvasPromptTemplates);
-    const categories = [{id:'all', name:tr('smart.tplAll')}, {id:'favorite', name:'收藏'}, ...canvasPromptTemplateLibraryCategories()];
+    const categories = [{id:'all', name:tr('smart.tplAll')}, {id:'favorite', name:'收藏'}, {id:'recent', name:'最近使用'}, ...canvasPromptTemplateLibraryCategories()];
     const counts = canvasPromptTemplates.reduce((map, item) => {
         const category = item.category || 'mine';
         map[category] = (map[category] || 0) + 1;
         if(item.favorite) map.favorite += 1;
+        if(isCanvasPromptTemplateRecent(item)) map.recent += 1;
         map.all += 1;
         return map;
-    }, {all:0, favorite:canvasPromptTemplateFavoriteCount(canvasPromptTemplates)});
+    }, {all:0, favorite:canvasPromptTemplateFavoriteCount(canvasPromptTemplates), recent:canvasPromptTemplates.filter(isCanvasPromptTemplateRecent).length});
     promptTemplateCats.innerHTML = promptTemplateGroupEditMode ? `
         <div class="prompt-template-group-panel">
             <div class="prompt-template-group-title">
@@ -6601,6 +6655,15 @@ function renderPromptTemplateModal(){
         </div>
     `;
     const items = canvasPromptTemplateVisibleItems();
+    const query = String(promptTemplateSearch?.value || promptTemplateQuery || '').trim().toLowerCase();
+    const resultMeta = query ? `找到 ${items.length} 个结果` : `${items.length} 个提示词`;
+    const emptyText = query
+        ? '没有匹配结果，试试更短的关键词或切换到全部。'
+        : promptTemplateCategory === 'favorite'
+            ? '还没有收藏提示词，点卡片上的心形可以加入收藏。'
+            : promptTemplateCategory === 'recent'
+                ? '还没有最近使用记录，复制或使用一次后会出现在这里。'
+                : '这个分类还没有提示词。';
     if(items.length && !items.some(item => item.id === promptTemplateSelectedId)) promptTemplateSelectedId = items[0].id;
     const selected = items.find(item => item.id === promptTemplateSelectedId) || items[0] || null;
     const canCreateCurrentLibrary = currentCanvasPromptTemplateLibraryEditable();
@@ -6617,7 +6680,8 @@ function renderPromptTemplateModal(){
                         <button type="button" ${canCreateCurrentLibrary ? '' : 'disabled'} data-template-save-current><i data-lucide="bookmark-plus"></i><span>${escapeHtml(tr('smart.tplSaveCurrent'))}</span></button>
                         <button type="button" ${canCreateCurrentLibrary ? '' : 'disabled'} data-template-new><i data-lucide="file-plus-2"></i><span>${escapeHtml(tr('smart.tplNewTemplate'))}</span></button>
                     </div>
-                    ${items.length ? `<div class="prompt-template-visual-grid">${items.map(item => renderVisualCanvasPromptTemplateCard(item, selected)).join('')}</div>` : `<div class="prompt-template-list-empty">${escapeHtml(tr('smart.tplNoMatches'))}</div>`}
+                    <div class="prompt-template-result-meta">${escapeHtml(resultMeta)}</div>
+                    ${items.length ? `<div class="prompt-template-visual-grid">${items.map(item => renderVisualCanvasPromptTemplateCard(item, selected)).join('')}</div>` : `<div class="prompt-template-list-empty">${escapeHtml(emptyText)}</div>`}
                 </div>
                 <div class="prompt-template-detail prompt-template-visual-side-detail">${renderCanvasPromptTemplateDetail(selected, false, canCreateCurrentLibrary)}</div>
             </div>
@@ -6632,14 +6696,16 @@ function renderPromptTemplateModal(){
                 <button type="button" ${canCreateCurrentLibrary ? '' : 'disabled'} data-template-save-current><i data-lucide="bookmark-plus"></i><span>${escapeHtml(tr('smart.tplSaveCurrent'))}</span></button>
                 <button type="button" ${canCreateCurrentLibrary ? '' : 'disabled'} data-template-new><i data-lucide="file-plus-2"></i><span>${escapeHtml(tr('smart.tplNewTemplate'))}</span></button>
             </div>
+            <div class="prompt-template-result-meta">${escapeHtml(resultMeta)}</div>
             ${items.length ? items.map(item => `<button type="button" class="prompt-template-card ${item.id === selected?.id ? 'active' : ''}" data-template-id="${escapeAttr(item.id)}">
                 <span class="prompt-template-card-top">
                     <span class="prompt-template-name">${escapeHtml(canvasPromptTemplateName(item))}</span>
                     <span class="prompt-template-source">${escapeHtml(item.builtin ? tr('smart.tplBuiltin') : tr('smart.tplMine'))}</span>
                 </span>
+                <span class="prompt-template-quick-badges">${canvasPromptTemplateQuickBadges(item)}</span>
                 <span class="prompt-template-scene">${escapeHtml(canvasPromptTemplateScene(item) || item.positive || '')}</span>
                 <span class="prompt-template-tag">${escapeHtml(canvasPromptTemplateCategoryLabel(item.category || 'mine'))}</span>
-            </button>`).join('') : `<div class="prompt-template-list-empty">${escapeHtml(tr('smart.tplNoMatches'))}</div>`}
+            </button>`).join('') : `<div class="prompt-template-list-empty">${escapeHtml(emptyText)}</div>`}
         </div>
         <div class="prompt-template-detail">${renderCanvasPromptTemplateDetail(selected, editMode, canCreateCurrentLibrary)}</div>
     `;
@@ -6650,6 +6716,7 @@ async function openPromptTemplateModal(nodeId){
     promptTemplateNodeId = nodeId || '';
     promptTemplateQuery = '';
     promptTemplateEditing = false;
+    loadCanvasPromptTemplateRecentKeys();
     if(promptTemplateSearch) promptTemplateSearch.value = '';
     await loadCanvasPromptTemplates();
     if(!promptTemplateCategory) promptTemplateCategory = 'all';
@@ -6669,6 +6736,8 @@ function applyPromptTemplateToPromptNode(mode='positive'){
     const template = canvasPromptTemplates.find(item => item.id === promptTemplateSelectedId);
     const node = nodes.find(n => n.id === promptTemplateNodeId && n.type === 'prompt');
     if(!template || !node) return;
+    markCanvasPromptTemplateUsed(template);
+    setCanvasPromptTemplateActionFeedback('apply', template.id);
     node.text = canvasPromptTemplateText(template, mode);
     closePromptTemplateModal();
     scheduleSave();
@@ -11332,7 +11401,6 @@ promptTemplatePanel?.addEventListener('click', event => {
     if(copy){
         promptTemplateSelectedId = copy.dataset.templateCopy || promptTemplateSelectedId;
         copyCanvasPromptTemplateById(promptTemplateSelectedId);
-        renderPromptTemplateModal();
         return;
     }
     const apply = event.target.closest('[data-template-apply],[data-prompt-template-apply]');

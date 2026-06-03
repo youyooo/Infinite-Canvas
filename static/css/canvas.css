@@ -272,6 +272,12 @@ body.canvas-selecting .node .llm-bubble { pointer-events:none !important; }
 .prompt-template-list-tools button:hover:not(:disabled) { border-color:var(--text); transform:translateY(-1px); }
 .prompt-template-list-tools button:disabled { opacity:.45; cursor:not-allowed; }
 .prompt-template-list-tools i,.prompt-template-list-tools svg { width:13px !important; height:13px !important; }
+.prompt-template-result-meta { min-height:18px; color:var(--muted); font-size:10.5px; font-weight:800; display:flex; align-items:center; }
+.prompt-template-quick-badges { display:flex; align-items:center; gap:5px; flex-wrap:wrap; margin-top:5px; }
+.prompt-template-quick-badge { height:20px; padding:0 7px; border-radius:999px; display:inline-flex; align-items:center; background:rgba(225,29,72,.08); border:1px solid rgba(225,29,72,.22); color:#be123c; font-size:9.5px; font-weight:900; }
+.prompt-template-quick-badge.recent { background:rgba(37,99,235,.08); border-color:rgba(37,99,235,.22); color:#1d4ed8; }
+.theme-dark .prompt-template-quick-badge { color:#fda4af; }
+.theme-dark .prompt-template-quick-badge.recent { color:#93c5fd; }
 .prompt-template-card { position:relative; width:100%; min-height:82px; padding:10px 10px 24px; border-radius:12px; border:1px solid var(--line); background:var(--card); color:var(--text); text-align:left; display:block; transition:border-color .14s ease, background .14s ease, transform .14s ease; }
 .prompt-template-card:hover { border-color:var(--text); transform:translateY(-1px); }
 .prompt-template-card.active { border-color:var(--strong); box-shadow:0 0 0 1px var(--strong); }
@@ -345,6 +351,8 @@ body.canvas-selecting .node .llm-bubble { pointer-events:none !important; }
 .prompt-template-visual-main { flex:1; min-height:0; display:flex; flex-direction:column; gap:7px; padding:8px; }
 .prompt-template-visual-badges { min-width:0; display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
 .prompt-template-visual-badges span { height:24px; display:inline-flex; align-items:center; padding:0 9px; border-radius:3px; border:1px solid var(--line); background:var(--soft); color:var(--muted); font-size:10px; line-height:1; font-weight:900; letter-spacing:.08em; }
+.prompt-template-visual-badges .prompt-template-quick-badge { height:20px; border-radius:999px; background:rgba(225,29,72,.08); border-color:rgba(225,29,72,.22); color:#be123c; font-size:9.5px; letter-spacing:0; }
+.prompt-template-visual-badges .prompt-template-quick-badge.recent { background:rgba(37,99,235,.08); border-color:rgba(37,99,235,.22); color:#1d4ed8; }
 .prompt-template-visual-badges .difficulty-beginner { color:#047857; border-color:rgba(16,185,129,.28); background:rgba(16,185,129,.09); }
 .prompt-template-visual-badges .difficulty-intermediate { color:#1d4ed8; border-color:rgba(59,130,246,.30); background:rgba(59,130,246,.10); }
 .prompt-template-visual-badges .difficulty-advanced { color:#b45309; border-color:rgba(245,158,11,.34); background:rgba(245,158,11,.12); }
